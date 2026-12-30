@@ -79,11 +79,11 @@ class AttrList {
 public:
     AttrList() {
         SIZE_T bytes = 0;
-        InitializeProcThreadAttributeList(nullptr, 1, 0, &bytes);
+        InitializeProcThreadAttributeList(nullptr, 2, 0, &bytes);
         if (!bytes) win_fail("attribute list size");
         data_.resize(bytes);
         auto p = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(data_.data());
-        if (!InitializeProcThreadAttributeList(p, 1, 0, &bytes)) win_fail("attribute list");
+        if (!InitializeProcThreadAttributeList(p, 2, 0, &bytes)) win_fail("attribute list");
         ptr_ = p;
     }
     ~AttrList() { if (ptr_) DeleteProcThreadAttributeList(ptr_); }
@@ -92,7 +92,11 @@ public:
 Process launch(const Job& job, const std::vector<std::wstring>& args, HANDLE in, HANDLE out, HANDLE err) {
     auto input = inheritable(in), output = inheritable(out), error = inheritable(err);
     HANDLE inherited[] = {input.get(), output.get(), error.get()};
+    // Attach atomically so even launcher death during startup cannot orphan a child.
+    HANDLE owner = job.get();
     AttrList attr;
+    if (!UpdateProcThreadAttribute(attr.get(), 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &owner, sizeof(owner), nullptr, nullptr))
+        win_fail("job-list");
     if (!UpdateProcThreadAttribute(attr.get(), 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof(inherited), nullptr, nullptr))
         win_fail("handle-list");
     STARTUPINFOEXW startup{};
@@ -105,14 +109,10 @@ Process launch(const Job& job, const std::vector<std::wstring>& args, HANDLE in,
     auto cmd = mirror::command_line(args);
     PROCESS_INFORMATION p{};
     if (!CreateProcessW(args.front().c_str(), cmd.data(), nullptr, nullptr, TRUE,
-        EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP,
+        EXTENDED_STARTUPINFO_PRESENT | CREATE_NEW_PROCESS_GROUP,
         nullptr, nullptr, &startup.StartupInfo, &p)) win_fail("CreateProcessW");
     Process process{Handle(p.hProcess), p.dwProcessId};
     Handle thread(p.hThread);
-    if (!AssignProcessToJobObject(job.get(), p.hProcess)) {
-        DWORD e = GetLastError(); TerminateProcess(p.hProcess, 1); SetLastError(e); win_fail("AssignProcessToJobObject");
-    }
-    if (ResumeThread(thread.get()) == static_cast<DWORD>(-1)) win_fail("ResumeThread");
     return process;
 }
 volatile LONG stop_requested = 0;
@@ -121,14 +121,17 @@ BOOL WINAPI ctrl(DWORD kind) {
     return FALSE;
 }
 bool stopped() { return InterlockedCompareExchange(&stop_requested, 0, 0) != 0; }
-void stop(const Process& p) {
-    if (p.exited()) return;
+bool stop(const Process& p) {
+    if (p.exited()) return true;
     // Best effort for Go's Ctrl-Break handling; force only after a bounded grace period.
-    GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, p.pid);
+    if (!GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, p.pid))
+        std::cerr << "Cannot signal child group; waiting for exit.\n";
     if (WaitForSingleObject(p.handle.get(), 2500) != WAIT_OBJECT_0) {
         std::cerr << "Child did not stop gracefully; terminating. If USB mode persists, follow recovery instructions.\n";
         TerminateProcess(p.handle.get(), 1); WaitForSingleObject(p.handle.get(), 1000);
+        return false;
     }
+    return true;
 }
 double time_ms(FILETIME t) {
     ULARGE_INTEGER u{}; u.LowPart=t.dwLowDateTime; u.HighPart=t.dwHighDateTime;
@@ -306,10 +309,10 @@ int run(Options o) {
     auto player = launch(job,mirror::player_args(o),read?read.get():nul.get(),out,err);
     read.reset(); // Parent never reads or copies video bytes.
     std::optional<Process> capture;
-    if (write) {
+    if (write && !stopped()) {
         capture.emplace(launch(job,{o.backend,L"stream"},nul.get(),write.get(),err));
-        write.reset(); // EOF reaches mpv when capture exits.
     }
+    write.reset();
     std::vector<Ref> refs{{GetCurrentProcess(),GetCurrentProcessId()},{player.handle.get(),player.pid}};
     if (capture) refs.push_back({capture->handle.get(),capture->pid});
     std::optional<Bench> benchmark;
@@ -319,19 +322,33 @@ int run(Options o) {
     while (!stopped()) {
         if (player.exited() || (capture && capture->exited())) break;
         auto now = clock_type::now();
-        if (benchmark && now >= next) {benchmark->sample();next=now+seconds(1);}
-        if (benchmark && now-start >= seconds(o.duration)) {completed=true;break;}
+        if (benchmark && now >= next) {benchmark->sample();next+=seconds(1); if (next <= now) next=now+seconds(1);}
+        if (benchmark && now-start >= seconds(o.duration)) {
+            completed = !stopped() && !player.exited() && (!capture || !capture->exited());
+            break;
+        }
         Sleep(25);
     }
     const double elapsed = duration<double>(clock_type::now()-start).count();
-    bool interrupted = stopped();
-    bool failed = (player.exited() && player.code()!=0) || (capture && capture->exited() && capture->code()!=0);
-    // Give the capture backend a chance to release its USB session before stopping mpv.
-    if (capture) stop(*capture);
-    stop(player);
+    const bool captureEnded = capture && capture->exited();
+    bool failed = captureEnded && capture->code()!=0;
+    if (capture && !captureEnded && !stop(*capture)) failed = true;
+
+    // Let the reader consume the tail and observe EOF before sending any signal.
+    // A stuck reader (or inherited writer in a grandchild) must not block exit.
+    if (capture && WaitForSingleObject(player.handle.get(), 1500) != WAIT_OBJECT_0) {
+        std::cerr << "Player did not exit after pipe closure.\n";
+        failed = true;
+    }
+    if (player.exited()) failed |= player.code()!=0;
+    else if (!stop(player)) failed = true;
+
+    const bool interrupted = stopped();
+    completed = completed && !failed && !interrupted && !captureEnded;
     if (benchmark) benchmark->write(o,elapsed,completed);
-    if (failed) {std::cerr << "Capture or player exited with an error. Check dependency output and USB setup.\n";return 1;}
     if (interrupted) return 130;
+    if (failed) {std::cerr << "Pipeline failed. Check dependency output and USB recovery steps.\n";return 1;}
+    if (captureEnded) std::cerr << "Stream ended. Reconnect and restart for a fresh session.\n";
     if (benchmark && !completed) {std::cerr << "Benchmark ended before requested duration.\n";return 2;}
     return 0;
 }

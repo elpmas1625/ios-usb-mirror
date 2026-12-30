@@ -72,7 +72,7 @@ inline std::wstring command_line(const std::vector<std::wstring>& args) {
 }
 inline std::vector<std::wstring> player_args(const Options& o) {
     std::vector<std::wstring> v{o.player, L"--no-config", L"--vo=gpu", L"--gpu-context=d3d11",
-        o.software ? L"--hwdec=no" : L"--hwdec=d3d11va", L"--no-audio", L"--input-terminal=no", L"--msg-level=all=warn",
+        o.software ? L"--hwdec=no" : L"--hwdec=d3d11va", L"--no-audio", L"--input-terminal=no", L"--msg-level=all=warn,vd=info",
         L"--input-default-bindings=no", L"--input-vo-keyboard=no", L"--title=ios-usb-mirror"};
     if (o.replay.empty()) {
         v.insert(v.end(), {L"--profile=low-latency", L"--cache=no", L"--untimed", L"--demuxer-lavf-format=h264", L"--", L"-"});
