@@ -2,7 +2,6 @@
 import ctypes
 import json
 from pathlib import Path
-import signal
 import subprocess
 import sys
 import tempfile
@@ -11,7 +10,6 @@ kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 kernel.FreeConsole()
 if not kernel.AllocConsole():
     raise ctypes.WinError(ctypes.get_last_error())
-signal.signal(signal.SIGINT, lambda *_: None)
 
 launcher, child = sys.argv[1:]
 with tempfile.TemporaryDirectory() as work:
@@ -24,6 +22,9 @@ with tempfile.TemporaryDirectory() as work:
             # Both children have started and the launcher has installed its handler.
             if proc.stdout.readline().strip() != b"MOCK_READY":
                 raise RuntimeError("pipeline did not start")
+            # AllocConsole resets handlers. Ignore only in the sender after spawn.
+            if not kernel.SetConsoleCtrlHandler(None, True):
+                raise ctypes.WinError(ctypes.get_last_error())
             if not kernel.GenerateConsoleCtrlEvent(0, 0):
                 raise ctypes.WinError(ctypes.get_last_error())
             output, _ = proc.communicate(timeout=10)
