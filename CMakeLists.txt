@@ -23,6 +23,12 @@ if(BUILD_TESTING)
 endif()
 if(BUILD_TESTING AND WIN32)
   add_executable(mock_child tests/mock_child.cpp)
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME synthetic_interrupt COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/interrupt.py" $<TARGET_FILE:ios-usb-mirror> $<TARGET_FILE:mock_child>)
+    set_tests_properties(synthetic_interrupt PROPERTIES TIMEOUT 20)
+  endif()
   add_test(NAME mock_pipeline
     COMMAND "${CMAKE_COMMAND}" "-DMIRROR=$<TARGET_FILE:ios-usb-mirror>"
       "-DCHILD=$<TARGET_FILE:mock_child>" "-DREPORT=${CMAKE_CURRENT_BINARY_DIR}/mock-benchmark.json"

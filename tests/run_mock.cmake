@@ -22,3 +22,52 @@ execute_process(COMMAND "${MIRROR}" --backend "${CHILD}" --player "${CHILD}" --b
 if(rc EQUAL 0)
   message(FATAL_ERROR "existing output was accepted")
 endif()
+file(READ "${REPORT}" unchanged)
+if(NOT unchanged STREQUAL report)
+  message(FATAL_ERROR "existing output changed")
+endif()
+
+# A fresh pipeline must still work after each failure.
+foreach(mode IN ITEMS disconnect player eof)
+  set(ENV{MIRROR_FIXTURE} "${mode}")
+  set(path "${REPORT}.${mode}")
+  file(REMOVE "${path}")
+  execute_process(COMMAND "${MIRROR}" --backend "${CHILD}" --player "${CHILD}"
+    --benchmark --duration 10 --output "${path}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE log ERROR_VARIABLE err TIMEOUT 15)
+  set(expected 1)
+  if(mode STREQUAL "eof")
+    set(expected 2)
+  endif()
+  if(NOT rc STREQUAL "${expected}" OR (NOT mode STREQUAL "player" AND NOT log MATCHES "MOCK_PIPE_OK"))
+    message(FATAL_ERROR "${mode}: ${rc} ${log} ${err}")
+  endif()
+  file(READ "${path}" partial)
+  string(JSON complete GET "${partial}" completed)
+  string(JSON cpu_type TYPE "${partial}" metrics cpu_pct_total)
+  if(complete OR NOT cpu_type STREQUAL "NULL")
+    message(FATAL_ERROR "invalid partial report")
+  endif()
+endforeach()
+
+# CreateProcess fails after the reader starts. A leaked reader holds the log pipe open.
+set(bad "${REPORT}.invalid.exe")
+file(WRITE "${bad}" "synthetic invalid executable")
+execute_process(COMMAND "${MIRROR}" --backend "${bad}" --player "${CHILD}"
+  RESULT_VARIABLE rc OUTPUT_VARIABLE log ERROR_VARIABLE err TIMEOUT 10)
+file(REMOVE "${bad}")
+if(NOT rc STREQUAL "1" OR NOT err MATCHES "CreateProcessW")
+  message(FATAL_ERROR "unexpected launch failure result: ${rc} ${err}")
+endif()
+
+set(ENV{MIRROR_FIXTURE} "replay")
+file(REMOVE "${REPORT}.replay")
+file(WRITE "${REPORT}.synthetic" "fixture only")
+execute_process(COMMAND "${MIRROR}" --player "${CHILD}" --replay "${REPORT}.synthetic"
+  --benchmark --duration 2 --output "${REPORT}.replay"
+  RESULT_VARIABLE rc TIMEOUT 12)
+file(READ "${REPORT}.replay" replay)
+string(JSON complete GET "${replay}" completed)
+if(NOT rc STREQUAL "0" OR NOT complete)
+  message(FATAL_ERROR "console-free replay did not close cleanly: ${rc}")
+endif()

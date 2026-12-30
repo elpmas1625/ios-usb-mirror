@@ -24,3 +24,19 @@ Status levels: Experimental (untested), Compatible (basic display observed),
 Verified (documented benchmark and charge/thermal test), Unsupported (reproducible failure).
 An unknown device is not rejected by name. UI and USB backend capability determine
 what works; do not infer charging from USB version/connector.
+
+## USB-C 実機チェックリスト
+
+- [ ] [準備・復旧](WINDOWS.md)に従い、OS ビルド、iOS、機種、ポート位置、
+  USB コントローラー、ケーブル、GPU、各ドライバと実行ファイルの版を記録。
+  上流 fork は QuickTime subclass を 0xFD に固定している。
+  旧 0x2A の端末は検出できない可能性がある。機種名だけで判定しない。
+- [ ] 通信と充電表示を両方確認。1 台の列挙、初回表示時間、縦横回転、
+  動きの滑らかさ、実際のデコーダ、CPU フォールバックを確認。
+- [ ] ウィンドウ終了、Ctrl+C、ケーブル切断を別々に試し、残留プロセスと
+  USB 状態を確認。再接続後は新規起動で表示し、元の Apple Devices 認識も確認。
+- [ ] [測定手順](BENCHMARK.md)に沿って同一映像の 300 秒比較を各 3 回、
+  高速度撮影で 30 組以上の遅延、同一給電条件で各 20 分の温度差、
+  60 分の電池残量差と可能なら実測電力を記録。異常発熱時は中止。
+- [ ] ポート、ケーブル、PC を一条件ずつ変えて再試験。表には失敗と未確認も残す。
+  UDID、シリアル、個人画面、ペアリング情報を共有しない。

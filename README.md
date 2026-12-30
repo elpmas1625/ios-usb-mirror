@@ -41,32 +41,20 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-The [first CI run](https://github.com/elpmas1625/ios-usb-mirror/actions/runs/52715009254) passed both Windows x64 and Linux portable unit jobs. The unsigned alpha launcher artifact is available in that run (dependencies not bundled). Windows CI is defined in `.github/workflows/ci.yml`; hosted tests use a mock
-byte stream and cannot prove USB/iPhone or GPU compatibility. Linux only builds
-the portable unit tests. No binaries are bundled here.
+### Windows 用 exe の取得
+
+[Actions → CI](https://github.com/elpmas1625/ios-usb-mirror/actions/workflows/ci.yml)
+で対象 PR とコミットを照合し、Windows x64 と portable-unit が成功した実行を開く。
+GitHub にログインして Artifacts の `ios-usb-mirror-alpha-windows-x64` を取得・展開する。
+未署名のランチャーのみ。期限切れなら上記の手順で同じソースをビルドする。
+CI は合成テスト。実機 USB と GPU は未検証。
 
 ## Dependencies and driver preparation
 
-Install **from official sources only** (user-provided executables; this app does
-not install or change system drivers):
-
-1. [iostream](https://github.com/Basmoussent/iostream), Windows build with USB/libusb
-   support. Upstream documents `devices` and `stream`. Check its current build
-   instructions and driver requirements; the pure-Go build without USB support
-   is insufficient for real capture.
-2. [mpv](https://mpv.io/installation/), Windows build supporting D3D11VA.
-3. An unlocked iPhone with data-capable USB cable; normally trust the PC when
-   asked on the phone. Connect only one iOS device during the alpha.
-
-**Driver safety:** Windows Apple's existing device driver may conflict with the
-USB driver required by the capture backend. Do not replace an entire Apple USB
-device or disable Windows security settings. Review the upstream driver guide,
-identify the exact device/interface, understand how to restore Apple Devices
-sync/backup, and make the change yourself only if comfortable. If USB use fails,
-restore the prior device-specific driver using Device Manager or the official
-Apple Devices app. Do not install drivers from unofficial mirrors. If a session
-is force-terminated, unplug/replug and follow upstream deactivate/recovery
-instructions if necessary.
+先に [Windows セットアップ・復旧](docs/WINDOWS.md) を確認し、USB 有効版 iostream と
+D3D11VA 対応 mpv を個別に用意する。ドライバは自動変更しない。
+テスト端末はロック解除・信頼済みの 1 台だけにする。下記のパスは実際の配置に合わせる。
+展開版なら $mirror は exe の絶対パスに変更する。
 
 ```powershell
 $mirror = ".\build\Release\ios-usb-mirror.exe"
@@ -86,7 +74,7 @@ and real device enumeration are hardware validation gates for v0.1.0.
 
 | 指標 | 比較対象・説明 | v0.1 現在 |
 |---|---|---|
-| CPU 全論理コア比 | 同一H.264のmpv/VLCハードウェア再生 | 未計測（目標5%以下、5600X級） |
+| CPU 全論理コア比 | 同一H.264のmpvハードウェア再生 | 未計測（目標5%以下、5600X級） |
 | GPU 3D | 同条件mpvのウィンドウ描画 | 未計測 |
 | GPU Video Decode | 同条件mpvのD3D11VAデコード | 未計測 |
 | RAM（WS合計・private commit） | mpv単体の再生 + 軽量ランチャー | 未計測 |
@@ -95,13 +83,13 @@ and real device enumeration are hardware validation gates for v0.1.0.
 | iPhone発熱・給電 | 同条件の充電中非ミラーリング | 未計測 |
 
 ```powershell
-& $mirror --benchmark --duration 300 --output benchmark-usb.json
-& $mirror --replay .\reference.h264 --benchmark --duration 300 --output benchmark-replay.json
+& $mirror --backend "C:\tools\iostream.exe" --player "C:\tools\mpv.exe" --benchmark --duration 300 --output benchmark-usb.json
+& $mirror --player "C:\tools\mpv.exe" --replay .\reference.h264 --benchmark --duration 300 --output benchmark-replay.json
 python scripts/compare_reports.py benchmark-replay.json benchmark-usb.json
 ```
 
 上記はCPU・RAM・GPU関連カウンタの平均/P95/最大値・サンプル数をローカルJSONへ出力する。
-測定できないGPU項目はnull。mpv再生時との相対負荷を表に出せる。
+有効サンプルがない項目は null。欠測した項目の倍率は N/A。mpv再生時との相対負荷を表に出せる。
 詳細は [ベンチマーク手順](docs/BENCHMARK.md)。高速度撮影と実機充電試験は別途必須。
 
 ## Compatibility / 対応範囲

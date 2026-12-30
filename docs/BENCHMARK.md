@@ -3,7 +3,7 @@
 ## PC metrics
 
 The launcher measurements include the launcher and the two direct child processes
-(iostream + mpv), or launcher + mpv for replay. It polls once per second; startup
+(iostream + mpv), or launcher + mpv for replay. It polls once per second; playback startup
 is included. It writes JSON on stop, with `completed=false` for partial runs.
 Do not use incomplete runs in comparisons. The default test duration is 300 s.
 
@@ -72,3 +72,20 @@ Under representative 1080p-class H.264 60fps, target median end-to-end <= 60ms
 system and low RAM/VRAM overhead. Do not downgrade video resolution solely to
 hit a number unless the user opts in. Measure before establishing an actual
 RAM/VRAM or GPU target; no simulated numbers in README.
+
+## 判定上の注意
+
+- 測定開始は子の起動とカウンタ初期化の後。映像待ちも含む。completed は
+  要求時間の経過とプロセス監視の結果で、連続表示の証明にはならない。
+  停止画面、途中のソフトウェア切替、切断、強制停止があった回は除外する。
+  JSON の生成前に起動自体が失敗した場合はファイルがないこともある。
+- 1 秒ごとの有効値だけで集計し、無効な百分率や負値は除外する。全欠損は null。
+  PDH は列挙できた PID・アダプターの範囲に限る。消えたインスタンスは検出できない。
+  比較表の n は replay/USB の順。どちらかの件数が要求秒数に満たなければ
+  その倍率は N/A。経過時間が要求より短い回、1 秒以上超過した回も比較しない。
+- 同一 PC・同一 mpv 版で、許諾済みの同一映像を使う。生 H.264 は時刻情報が
+  不十分な場合がある。実再生時間、fps、解像度、デコーダ、表示サイズを別途照合し、
+  可能なら試験より長い素材でループ境界を避ける。確認できなければ倍率を掲載しない。
+  USB は到着駆動、replay は時刻駆動でバッファ設定も異なるため、
+  差分にはプレイヤー設定とファイル I/O の影響も含む。USB 単体のコストとは断定できない。
+  README 掲載時は各回のばらつきと条件を併記する。再試行には新しい出力名を使う。

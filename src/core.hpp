@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -72,14 +73,30 @@ inline std::wstring command_line(const std::vector<std::wstring>& args) {
 }
 inline std::vector<std::wstring> player_args(const Options& o) {
     std::vector<std::wstring> v{o.player, L"--no-config", L"--vo=gpu", L"--gpu-context=d3d11",
-        o.software ? L"--hwdec=no" : L"--hwdec=d3d11va", L"--no-audio", L"--input-terminal=no", L"--msg-level=all=warn",
+        o.software ? L"--hwdec=no" : L"--hwdec=d3d11va", L"--no-audio", L"--input-terminal=no", L"--msg-level=all=warn,vd=info",
         L"--input-default-bindings=no", L"--input-vo-keyboard=no", L"--title=ios-usb-mirror"};
     if (o.replay.empty()) {
-        v.insert(v.end(), {L"--profile=low-latency", L"--cache=no", L"--untimed", L"--demuxer-lavf-format=h264", L"--", L"-"});
+        // Avoid the profile's lavf +nobuffer, which can lose probe packets.
+        v.insert(v.end(), {L"--cache=no", L"--untimed", L"--vd-lavc-threads=1",
+            L"--demuxer-lavf-probe-info=nostreams", L"--stream-buffer-size=4k",
+            L"--video-latency-hacks=yes", L"--demuxer-lavf-format=h264", L"--", L"-"});
     } else {
         v.insert(v.end(), {L"--loop-file=inf", L"--demuxer-lavf-format=h264", L"--", o.replay});
     }
     return v;
+}
+inline std::optional<double> percentage(double value) {
+    if (!std::isfinite(value) || value < 0 || value > 100) return std::nullopt;
+    return value;
+}
+inline std::optional<double> busiest(const std::map<std::wstring,double>& engines, std::wstring_view suffix) {
+    std::optional<double> result;
+    for (const auto& [key, value] : engines) {
+        if (!key.ends_with(suffix)) continue;
+        if (!percentage(value)) return std::nullopt;
+        result = std::max(result.value_or(0.0), value);
+    }
+    return result;
 }
 struct Summary { double mean, p95, maximum; std::size_t count; };
 inline std::optional<Summary> summarize(std::vector<double> data) {
