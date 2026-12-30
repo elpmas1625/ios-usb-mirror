@@ -1,6 +1,6 @@
 # ios-usb-mirror
 
-**v0.1.0-alpha — initial implementation, Windows build and physical iPhone testing pending.**
+**v0.1.0-alpha — Windows x64 CI build and synthetic tests passed; physical iPhone testing pending.**
 
 Low-latency USB iPhone mirroring for Windows, designed to avoid a phone app,
 re-encoding and large additional host buffers. Video-only alpha. No cloud relay.
@@ -37,7 +37,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Windows CI is defined in `.github/workflows/ci.yml`; hosted tests use a mock
+The [first CI run](https://github.com/elpmas1625/ios-usb-mirror/actions/runs/52715009254) passed both Windows x64 and Linux portable unit jobs. The unsigned alpha launcher artifact is available in that run (dependencies not bundled). Windows CI is defined in `.github/workflows/ci.yml`; hosted tests use a mock
 byte stream and cannot prove USB/iPhone or GPU compatibility. Linux only builds
 the portable unit tests. No binaries are bundled here.
 
@@ -111,7 +111,7 @@ iPhone 15以降、Lightning、iPad、AMD/NVIDIA/IntelのGPUを候補にするが
 - [x] Windows native launcher, direct pipe and independent decoder processes (source)
 - [x] CPU/RAM/GPU counter report + comparison helper (source)
 - [x] Portable core unit tests, Windows mock pipeline fixture and CI configuration
-- [ ] Passing Windows native CI with real compiler
+- [x] Passing Windows native CI with real compiler (mock tests only)
 - [ ] Verify exact iostream and mpv revisions, driver setup and recovery on Windows 11
 - [ ] Actual iPhone USB display, disconnect/reconnect and orientation
 - [ ] Measure 30–60fps conditions, latency, resources and charging/heat
