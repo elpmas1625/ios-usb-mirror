@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -80,6 +81,19 @@ inline std::vector<std::wstring> player_args(const Options& o) {
         v.insert(v.end(), {L"--loop-file=inf", L"--demuxer-lavf-format=h264", L"--", o.replay});
     }
     return v;
+}
+inline std::optional<double> percentage(double value) {
+    if (!std::isfinite(value) || value < 0 || value > 100) return std::nullopt;
+    return value;
+}
+inline std::optional<double> busiest(const std::map<std::wstring,double>& engines, std::wstring_view suffix) {
+    std::optional<double> result;
+    for (const auto& [key, value] : engines) {
+        if (!key.ends_with(suffix)) continue;
+        if (!percentage(value)) return std::nullopt;
+        result = std::max(result.value_or(0.0), value);
+    }
+    return result;
 }
 struct Summary { double mean, p95, maximum; std::size_t count; };
 inline std::optional<Summary> summarize(std::vector<double> data) {

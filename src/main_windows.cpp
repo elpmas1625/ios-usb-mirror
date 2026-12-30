@@ -150,18 +150,20 @@ class Pdh {
         if (!h) return {};
         for (int tries = 0; tries < 3; ++tries) {
             DWORD size=0, count=0;
-            if (PdhGetFormattedCounterArrayW(h, PDH_FMT_DOUBLE, &size, &count, nullptr) != PDH_MORE_DATA || !size) return {};
+            if (PdhGetFormattedCounterArrayW(h, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, &size, &count, nullptr) != PDH_MORE_DATA || !size) return {};
             std::vector<std::byte> buf(size);
             auto a = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buf.data());
-            auto status = PdhGetFormattedCounterArrayW(h, PDH_FMT_DOUBLE, &size, &count, a);
+            auto status = PdhGetFormattedCounterArrayW(h, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, &size, &count, a);
             if (status == PDH_MORE_DATA) continue;
             if (status != ERROR_SUCCESS) return {};
             std::vector<Value> v;
             for (DWORD i = 0; i < count; ++i) {
                 auto s = a[i].FmtValue.CStatus;
-                double n = a[i].FmtValue.doubleValue;
-                if (a[i].szName && (s == PDH_CSTATUS_VALID_DATA || s == PDH_CSTATUS_NEW_DATA) && std::isfinite(n) && n >= 0)
-                    v.push_back({a[i].szName, n});
+                if (!a[i].szName) continue;
+                // Preserve invalid instances until after PID filtering.
+                double n = (s == PDH_CSTATUS_VALID_DATA || s == PDH_CSTATUS_NEW_DATA)
+                    ? a[i].FmtValue.doubleValue : -1;
+                v.push_back({a[i].szName, std::isfinite(n) && n >= 0 ? n : -1});
             }
             return v;
         }
@@ -176,8 +178,12 @@ class Pdh {
     }
     static std::optional<double> memory(PDH_HCOUNTER h, const std::vector<DWORD>& pids) {
         double sum=0; bool found=false;
-        for (const auto& v : values(h)) if (suffix(v.instance, pids)) {sum += v.value; found=true;}
-        if (!found) return std::nullopt;
+        for (const auto& v : values(h)) if (suffix(v.instance, pids)) {
+            if (v.value < 0) return std::nullopt;
+            sum += v.value;
+            found=true;
+        }
+        if (!found || !std::isfinite(sum)) return std::nullopt;
         return sum / (1024.0 * 1024.0);
     }
 public:
@@ -194,13 +200,13 @@ public:
         Sample s;
         if (!q_ || PdhCollectQueryData(q_) != ERROR_SUCCESS) return s;
         std::map<std::wstring,double> engines;
-        for (const auto& v : values(engine_)) if (auto key = suffix(v.instance, pids)) engines[*key] += v.value;
-        // Max matching physical engine. Engines are parallel; percentages must not be blindly added.
-        for (const auto& [key, value] : engines) {
-            auto add_max = [&](std::optional<double>& slot) { slot=std::max(slot.value_or(0.0), std::min(value,100.0)); };
-            if (key.ends_with(L"_engtype_VideoDecode")) add_max(s.decode);
-            if (key.ends_with(L"_engtype_3D")) add_max(s.three_d);
+        for (const auto& v : values(engine_)) if (auto key = suffix(v.instance, pids)) {
+            auto& total = engines[*key];
+            if (total >= 0) total = v.value < 0 ? -1 : total + v.value;
         }
+        // Max matching physical engine. Engines are parallel; percentages must not be blindly added.
+        s.decode = mirror::busiest(engines, L"_engtype_VideoDecode");
+        s.three_d = mirror::busiest(engines, L"_engtype_3D");
         s.dedicated = memory(dedicated_, pids);
         s.shared = memory(shared_, pids);
         return s;
@@ -240,7 +246,7 @@ public:
             } else mem_ok=false;
         }
         if (record) {
-            if (cpu_ok && prev_cpu_ && dt > 0 && cpu >= *prev_cpu_) cpu_.push_back((cpu-*prev_cpu_)/dt/cores_*100.0);
+            if (cpu_ok && prev_cpu_ && dt > 0 && cpu >= *prev_cpu_) add(cpu_, mirror::percentage((cpu-*prev_cpu_)/dt/cores_*100.0));
             if (mem_ok) {ram_.push_back(ram); private_.push_back(priv);}
             auto g=pdh_.sample(pids);
             add(decode_,g.decode); add(three_d_,g.three_d); add(dedicated_,g.dedicated); add(shared_,g.shared);
