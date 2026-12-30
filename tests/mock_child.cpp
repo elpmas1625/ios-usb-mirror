@@ -26,6 +26,7 @@ int wmain(int argc, wchar_t** argv) {
     unsigned char got[sizeof(payload)]{};
     if(std::fread(got,1,sizeof(got),stdin)!=sizeof(got) || std::memcmp(got,payload,sizeof(got))) return 12;
     if (!std::wcscmp(mode,L"player")) return 18;
+    std::puts("MOCK_READY"); std::fflush(stdout);
     if (std::getc(stdin)!=EOF || !std::feof(stdin)) return 13;
     std::puts("MOCK_PIPE_OK");
     return 0;

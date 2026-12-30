@@ -49,3 +49,13 @@ foreach(mode IN ITEMS disconnect player eof)
     message(FATAL_ERROR "invalid partial report")
   endif()
 endforeach()
+
+# CreateProcess fails after the reader starts. A leaked reader holds the log pipe open.
+set(bad "${REPORT}.invalid.exe")
+file(WRITE "${bad}" "synthetic invalid executable")
+execute_process(COMMAND "${MIRROR}" --backend "${bad}" --player "${CHILD}"
+  RESULT_VARIABLE rc OUTPUT_VARIABLE log ERROR_VARIABLE err TIMEOUT 10)
+file(REMOVE "${bad}")
+if(NOT rc STREQUAL "1" OR NOT err MATCHES "CreateProcessW")
+  message(FATAL_ERROR "unexpected launch failure result: ${rc} ${err}")
+endif()
