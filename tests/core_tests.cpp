@@ -21,6 +21,9 @@ int main() {
     check(command_line({L"a b", L"x&y"}) == L"\"a b\" \"x&y\"", "command line");
     auto args = player_args(o);
     check(std::find(args.begin(), args.end(), L"--hwdec=d3d11va") != args.end(), "hardware decode");
+    check(std::find(args.begin(), args.end(), L"--untimed") != args.end(), "live timing");
+    for (const auto& arg : args)
+        check(!arg.starts_with(L"--profile") && arg.find(L"nobuffer")==std::wstring::npos, "preserve probe packets");
     check(args.back() == L"-", "pipe stdin");
     o.replay = L"hello.h264"; o.software = true;
     args = player_args(o);

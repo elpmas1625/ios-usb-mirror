@@ -76,7 +76,10 @@ inline std::vector<std::wstring> player_args(const Options& o) {
         o.software ? L"--hwdec=no" : L"--hwdec=d3d11va", L"--no-audio", L"--input-terminal=no", L"--msg-level=all=warn,vd=info",
         L"--input-default-bindings=no", L"--input-vo-keyboard=no", L"--title=ios-usb-mirror"};
     if (o.replay.empty()) {
-        v.insert(v.end(), {L"--profile=low-latency", L"--cache=no", L"--untimed", L"--demuxer-lavf-format=h264", L"--", L"-"});
+        // Avoid the profile's lavf +nobuffer, which can lose probe packets.
+        v.insert(v.end(), {L"--cache=no", L"--untimed", L"--vd-lavc-threads=1",
+            L"--demuxer-lavf-probe-info=nostreams", L"--stream-buffer-size=4k",
+            L"--video-latency-hacks=yes", L"--demuxer-lavf-format=h264", L"--", L"-"});
     } else {
         v.insert(v.end(), {L"--loop-file=inf", L"--demuxer-lavf-format=h264", L"--", o.replay});
     }
