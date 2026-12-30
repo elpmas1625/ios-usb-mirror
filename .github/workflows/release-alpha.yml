@@ -1,0 +1,97 @@
+name: Package v0.1.0-alpha
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'release/v0.1.0-alpha.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish-v0.1.0-alpha
+  cancel-in-progress: false
+jobs:
+  portable-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+      - run: python3 -m unittest discover -s tests -p 'test_*.py'
+  windows-package:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure Windows x64 (static MSVC runtime)
+        run: cmake -S . -B build -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+      - run: cmake --build build --config Release --parallel
+      - name: Test (synthetic fixtures; no physical iPhone)
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Smoke test and package launcher
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = 'build/Release/ios-usb-mirror.exe'
+          & $exe --help
+          if ($LASTEXITCODE -ne 0) { throw 'Launcher smoke test failed' }
+          $name = 'ios-usb-mirror-v0.1.0-alpha-windows-x64'
+          $stage = Join-Path $PWD $name
+          $dist = Join-Path $PWD 'dist'
+          New-Item -ItemType Directory -Path $stage,$dist | Out-Null
+          Copy-Item -LiteralPath $exe,'README.md','LICENSE','THIRD_PARTY.md','release/v0.1.0-alpha.md' -Destination $stage
+          Copy-Item -LiteralPath 'docs' -Destination $stage -Recurse
+          New-Item -ItemType Directory -Path (Join-Path $stage 'scripts') | Out-Null
+          Copy-Item -LiteralPath 'scripts/compare_reports.py','scripts/hardware.ps1' -Destination (Join-Path $stage 'scripts')
+          $zip = Join-Path $dist "$name.zip"
+          Compress-Archive -LiteralPath $stage -DestinationPath $zip
+          $digest = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $name.zip" | Set-Content -Encoding ascii -LiteralPath (Join-Path $dist 'SHA256SUMS.txt')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v0.1.0-alpha-package
+          path: dist/*
+          if-no-files-found: error
+  publish-preview:
+    if: github.repository == 'elpmas1625/ios-usb-mirror' && github.ref == 'refs/heads/main'
+    needs: [portable-tests, windows-package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: v0.1.0-alpha-package
+          path: dist
+      - name: Verify checksum
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS.txt
+      - name: Publish prerelease (do not replace existing tag or release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v0.1.0-alpha >/dev/null 2>&1; then
+            echo "v0.1.0-alpha already exists; refusing to replace it."
+            exit 1
+          fi
+          existing_tag="$(git ls-remote origin refs/tags/v0.1.0-alpha)"
+          if [[ -n "$existing_tag" ]]; then
+            echo "v0.1.0-alpha tag already exists; refusing to retarget it."
+            exit 1
+          fi
+          gh release create v0.1.0-alpha \
+            dist/ios-usb-mirror-v0.1.0-alpha-windows-x64.zip dist/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "v0.1.0-alpha - Windows x64 preview" \
+            --notes-file release/v0.1.0-alpha.md
+          gh release view v0.1.0-alpha --json url,isPrerelease,tagName,assets
