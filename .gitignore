@@ -1,0 +1,12 @@
+/build/
+/out/
+*.exe
+*.pdb
+*.obj
+*.ilk
+*.h264
+benchmark*.json
+hardware*.json
+__pycache__/
+*.pyc
+.vs/

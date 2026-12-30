@@ -1,0 +1,35 @@
+name: Compatibility report
+description: Report physical-device test results (success or failure)
+title: "[compat] "
+body:
+  - type: input
+    id: iphone
+    attributes:
+      label: iPhone / iPad model and iOS version
+    validations: {required: true}
+  - type: input
+    id: motherboard
+    attributes:
+      label: Motherboard model or laptop model; USB port/controller and cable
+    validations: {required: true}
+  - type: input
+    id: windows
+    attributes:
+      label: Windows build; GPU & driver; iostream and mpv versions
+    validations: {required: true}
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options: ["Mirror works (basic)", "Mirror works (performance tested)", "Does not work"]
+    validations: {required: true}
+  - type: textarea
+    id: metrics
+    attributes:
+      label: FPS, resolution, latency, power/battery and benchmark conditions
+      description: Include measured values only; specify the method and ambient conditions.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps and error
+      description: Remove serials, UDIDs, personal screen content, pairing records and packet captures before posting.
