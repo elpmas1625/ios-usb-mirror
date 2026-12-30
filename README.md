@@ -27,6 +27,10 @@ mpv requests direct D3D11VA hardware decoding (actual decoder depends on driver
 and stream); `--software` requests CPU decode for diagnostic comparison.
 USB protocol and renderer internals are **not** custom implementations in v0.1.
 
+## Download / 配布版
+
+[GitHub Releases](https://github.com/elpmas1625/ios-usb-mirror/releases) lists the v0.1 alpha preview when published. The Windows x64 ZIP includes the launcher, documentation and helper scripts, with a SHA-256 checksum. iostream and mpv executables are separately required; no drivers are bundled or installed automatically. Physical iPhone operation is unverified.
+
 ## Build (Windows 11 x64)
 
 Requirements: Visual Studio 2022 C++ workload, CMake 3.20+, Windows SDK.
