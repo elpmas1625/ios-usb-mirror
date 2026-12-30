@@ -59,3 +59,15 @@ file(REMOVE "${bad}")
 if(NOT rc STREQUAL "1" OR NOT err MATCHES "CreateProcessW")
   message(FATAL_ERROR "unexpected launch failure result: ${rc} ${err}")
 endif()
+
+set(ENV{MIRROR_FIXTURE} "replay")
+file(REMOVE "${REPORT}.replay")
+file(WRITE "${REPORT}.synthetic" "fixture only")
+execute_process(COMMAND "${MIRROR}" --player "${CHILD}" --replay "${REPORT}.synthetic"
+  --benchmark --duration 2 --output "${REPORT}.replay"
+  RESULT_VARIABLE rc TIMEOUT 12)
+file(READ "${REPORT}.replay" replay)
+string(JSON complete GET "${replay}" completed)
+if(NOT rc STREQUAL "0" OR NOT complete)
+  message(FATAL_ERROR "console-free replay did not close cleanly: ${rc}")
+endif()

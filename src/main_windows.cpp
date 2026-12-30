@@ -121,9 +121,21 @@ BOOL WINAPI ctrl(DWORD kind) {
     return FALSE;
 }
 bool stopped() { return InterlockedCompareExchange(&stop_requested, 0, 0) != 0; }
-bool stop(const Process& p) {
+// GUI mpv may have no console. Only close windows belonging to our replay PID.
+BOOL CALLBACK close_player(HWND window, LPARAM pid) {
+    DWORD owner{};
+    GetWindowThreadProcessId(window, &owner);
+    if (owner == static_cast<DWORD>(pid) && IsWindowVisible(window))
+        PostMessageW(window, WM_CLOSE, 0, 0);
+    return TRUE;
+}
+bool stop(const Process& p, bool replay = false) {
     if (p.exited()) return true;
     // Best effort for Go's Ctrl-Break handling; force only after a bounded grace period.
+    if (replay) {
+        EnumWindows(close_player, static_cast<LPARAM>(p.pid));
+        if (WaitForSingleObject(p.handle.get(), 1500) == WAIT_OBJECT_0) return p.code()==0;
+    }
     if (!GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, p.pid))
         std::cerr << "Cannot signal child group; waiting for exit.\n";
     if (WaitForSingleObject(p.handle.get(), 2500) != WAIT_OBJECT_0) {
@@ -347,7 +359,7 @@ int run(Options o) {
         failed = true;
     }
     if (player.exited()) failed |= player.code()!=0;
-    else if (!stop(player)) failed = true;
+    else if (!stop(player, !o.replay.empty())) failed = true;
 
     const bool interrupted = stopped();
     completed = completed && !failed && !interrupted && !captureEnded;

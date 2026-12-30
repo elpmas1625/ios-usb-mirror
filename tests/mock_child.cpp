@@ -22,6 +22,19 @@ int wmain(int argc, wchar_t** argv) {
         // Also exit naturally on headless runners without console signals.
         Sleep(3000); return 0;
     }
+    if (!std::wcscmp(mode,L"replay")) {
+        // A GUI player with no console cannot receive CTRL_BREAK.
+        FreeConsole();
+        HWND window = CreateWindowW(L"STATIC", L"Synthetic replay", WS_POPUP | WS_VISIBLE,
+            0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!window) return 19;
+        MSG msg{};
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            if (msg.hwnd == window && msg.message == WM_CLOSE) return 0;
+            DispatchMessageW(&msg);
+        }
+        return 20;
+    }
     _setmode(_fileno(stdin),_O_BINARY);
     unsigned char got[sizeof(payload)]{};
     if(std::fread(got,1,sizeof(got),stdin)!=sizeof(got) || std::memcmp(got,payload,sizeof(got))) return 12;
